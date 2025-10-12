@@ -1,12 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { WorktimeService } from './worktime.service';
 import { HolidaysService } from '../common/holidays/holidays.service';
+import { ConfigModule } from '@nestjs/config';
 
 describe('WorktimeService', () => {
     let service: WorktimeService;
 
     beforeAll(async () => {
         const module: TestingModule = await Test.createTestingModule({
+            imports: [ConfigModule.forRoot()],
             providers: [WorktimeService, HolidaysService],
         }).compile();
 
