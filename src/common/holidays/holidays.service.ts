@@ -1,18 +1,22 @@
 import axios from 'axios'
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
 import { isSameDay } from 'date-fns'
+import { ConfigService } from '@nestjs/config'
 
 @Injectable()
 export class HolidaysService {
     private readonly logger = new Logger(HolidaysService.name)
     private cache = new Map<number, string[]>()
-    private readonly sourceUrl = 'https://content.capta.co/Recruitment/WorkingDays.json'
+    private readonly sourceUrl: string;
 
-    // obtiene (o cachea) la lista de festivos para el año
+    constructor(private readonly configService: ConfigService) {
+        const url = this.configService.get<string>('WORKING_DAYS_SOURCE_URL');
+        if (!url) { throw new Error('WORKING_DAYS_SOURCE_URL is not defined in environment variables');}
+        this.sourceUrl = url;
+    }
+
     public async getHolidaysForYear(year: number): Promise<string[]> {
-        if (this.cache.has(year)) {
-            return this.cache.get(year)!
-        }
+        if (this.cache.has(year)) return this.cache.get(year)!
 
         try {
             const res = await axios.get<string[]>(this.sourceUrl, { timeout: 5000 })
