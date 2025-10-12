@@ -7,14 +7,14 @@ import { ValidationPipe } from '@nestjs/common'
 
 @Controller('worktime')
 export class WorktimeController {
-    constructor(private readonly worktimeService: WorktimeService) { }
+  constructor(private readonly worktimeService: WorktimeService) {}
 
-    @Get('add')
-    async addWorktime(
-        @Query(new ValidationPipe({ transform: true })) params: AddWorktimeDto,
-    ) {
-        const { days, hours, date } = params
-        const result = await this.worktimeService.addWorktime(days, hours, date )
-        return result 
-    }
+  @Get('add')
+  async addWorktime(
+    @Query(new ValidationPipe({ transform: true })) params: AddWorktimeDto,
+  ) {
+    const { days, hours, date } = params
+    const result = await this.worktimeService.addWorktime(days, hours, date)
+    return result
+  }
 }

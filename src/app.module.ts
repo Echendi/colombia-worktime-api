@@ -10,8 +10,9 @@ import { ConfigModule } from '@nestjs/config'
     HolidaysModule,
     ConfigModule.forRoot({
       isGlobal: true,
-    }),],
+    }),
+  ],
   controllers: [],
   providers: [HolidaysService],
 })
-export class AppModule { }
+export class AppModule {}
