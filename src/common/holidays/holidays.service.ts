@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { Injectable, Logger } from '@nestjs/common'
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
 import { isSameDay } from 'date-fns'
 
 @Injectable()
@@ -24,7 +24,10 @@ export class HolidaysService {
             return filtered
         } catch (err) {
             this.logger.error(`Error fetching holidays from ${this.sourceUrl}: ${err}`)
-            throw err
+            throw new HttpException(
+                { error: 'ServiceUnavailable', message: 'Could not fetch holidays' },
+                HttpStatus.SERVICE_UNAVAILABLE,
+            )
         }
     }
 

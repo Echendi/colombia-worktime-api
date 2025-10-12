@@ -15,6 +15,6 @@ export class WorktimeController {
     ) {
         const { days, hours, date } = params
         const result = await this.worktimeService.addWorktime(days, hours, date )
-        return { result }
+        return result 
     }
 }

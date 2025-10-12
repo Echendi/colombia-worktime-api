@@ -1,6 +1,5 @@
 import { addDays, setHours, setMinutes, setSeconds } from 'date-fns';
 import { WORKTIME } from './constants';
-import { isBusinessDay } from './business-day.util';
 
 const { startHour, lunchStart, lunchEnd, endHour } = WORKTIME;
 export function setToStartOfWorkDay(date: Date): Date {
