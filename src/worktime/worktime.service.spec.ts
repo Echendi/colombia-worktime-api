@@ -74,7 +74,6 @@ describe('WorktimeService', () => {
                 undefined,
                 '2025-10-06T17:30:00.000Z' // Lunes 12:30 p.m. COL
             );
-            console.log("🚀 ~ result:", result)
             expect(result.date).toBe('2025-10-07T17:00:00.000Z');
         });
 

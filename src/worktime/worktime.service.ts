@@ -3,6 +3,8 @@ import { fromZonedTime, toZonedTime } from 'date-fns-tz'
 import { addHours, addDays, setHours, setMinutes, isWeekend, isSameDay, setSeconds } from 'date-fns'
 import { WORKTIME } from './utils/constants'
 import { HolidaysService } from '../common/holidays/holidays.service'
+import { isBusinessDay, isWithinWorkHoursLocal } from './utils/business-day.util'
+import { setToEndOfWorkDay, setToLunchEnd, setToLunchStart } from './utils/work-period.util'
 
 @Injectable()
 export class WorktimeService {
@@ -38,10 +40,10 @@ export class WorktimeService {
         // Retroceder día por día hasta encontrar un business day y luego ubicar al fin de la jornada (17:00) si estaba fuera de horario
         let isHoliday = await this.holidaysService.isHoliday(d).catch(() => { throw new HttpException({ error: 'ServiceUnavailable', message: 'Could not fetch holidays' }, HttpStatus.SERVICE_UNAVAILABLE) })
 
-        while (!(this.isBusinessDayLocal(d) && !isHoliday)) {
+        while (!(await isBusinessDay(d, this.holidaysService) && !isHoliday)) {
             d = addDays(d, -1)
             // ubicar al final de la jornada (17:00)
-            d = setHours(setMinutes(setSeconds(d, 0), 0), WORKTIME.endHour)
+            d = setToEndOfWorkDay(d)
             isHoliday = await this.holidaysService.isHoliday(d).catch(() => { throw new HttpException({ error: 'ServiceUnavailable', message: 'Could not fetch holidays' }, HttpStatus.SERVICE_UNAVAILABLE) })
         }
 
@@ -50,7 +52,7 @@ export class WorktimeService {
         // si la hora del input > endHour => ubicar en endHour de ese día
         const hour = dateLocal.getHours()
         if (hour >= WORKTIME.endHour) {
-            d = setHours(setMinutes(setSeconds(d, 0), 0), WORKTIME.endHour)
+            d = setToEndOfWorkDay(d)
             return d
         }
 
@@ -59,7 +61,7 @@ export class WorktimeService {
             // aproximar hacia atrás al bloque de la mañana -- ubicar en lunchStart (12:00)
             // Pero la regla dice "aproximarse hacia atrás al día y/o hora laboral más cercano".
             // Interpretación: si está en almuerzo, retroceder al último instante laboral (12:00:00)
-            const res = setHours(setMinutes(setSeconds(dateLocal, 0), 0), WORKTIME.lunchStart)
+            const res = setToLunchStart(dateLocal)
             return res
         }
 
@@ -68,11 +70,11 @@ export class WorktimeService {
             let prev = addDays(d, -1)
             // Asegurar que prev es dia lavoral y no festivo
             let isHolidayPrev = await this.holidaysService.isHoliday(prev).catch(() => { throw new HttpException({ error: 'ServiceUnavailable', message: 'Could not fetch holidays' }, HttpStatus.SERVICE_UNAVAILABLE) })
-            while (!(this.isBusinessDayLocal(prev) && !isHolidayPrev)) {
+            while (!(await isBusinessDay(prev, this.holidaysService) && !isHolidayPrev)) {
                 prev = addDays(prev, -1)
                 isHolidayPrev = await this.holidaysService.isHoliday(prev).catch(() => { throw new HttpException({ error: 'ServiceUnavailable', message: 'Could not fetch holidays' }, HttpStatus.SERVICE_UNAVAILABLE) })
             }
-            return setHours(setMinutes(setSeconds(prev, 0), 0), WORKTIME.endHour)
+            return setToEndOfWorkDay(prev)
         }
 
         // Si está dentro de horario laboral y en día hábil -> mantener
@@ -85,7 +87,7 @@ export class WorktimeService {
 
         while (added < days) {
             result = addDays(result, 1)
-            if (await this.isBusinessDay(result)) added++
+            if (await isBusinessDay(result, this.holidaysService)) added++
         }
 
         return result
@@ -97,14 +99,13 @@ export class WorktimeService {
 
         while (remaining > 0) {
             // Si no es business day o es festivo, saltar al siguiente día hábil a las 8:00
-            const isHoliday = await this.holidaysService.isHoliday(result).catch(() => { throw new HttpException({ error: 'ServiceUnavailable', message: 'Could not fetch holidays' }, HttpStatus.SERVICE_UNAVAILABLE) })
-            if (!this.isBusinessDayLocal(result) || isHoliday) {
+            if (!await isBusinessDay(result, this.holidaysService)) {
                 result = await this.moveToNextWorkDayStart(result)
                 continue
             }
 
             // Si no estamos en periodo laboral, mover al siguiente bloque laboral válido
-            if (!this.isWithinWorkHoursLocal(result)) {
+            if (!isWithinWorkHoursLocal(result)) {
                 result = await this.moveToNextWorkPeriod(result)
                 continue
             }
@@ -128,7 +129,7 @@ export class WorktimeService {
                 remaining -= available
                 // Si era mañana, saltar a 13:00 (lunchEnd)
                 if (blockEndHour === WORKTIME.lunchStart) {
-                    result = setHours(setMinutes(setSeconds(result, 0), 0), WORKTIME.lunchEnd)
+                    result = setToLunchEnd(result)
                 } else {
                     // era final de jornada -> mover al siguiente día hábil a las 8:00
                     result = await this.moveToNextWorkDayStart(result)
@@ -141,7 +142,7 @@ export class WorktimeService {
 
     private async moveToNextWorkDayStart(date: Date): Promise<Date> {
         let next = addDays(date, 1)
-        while (!(await this.isBusinessDay(next))) {
+        while (!(await isBusinessDay(next, this.holidaysService))) {
             next = addDays(next, 1)
         }
         return setHours(setMinutes(next, 0), WORKTIME.startHour)
@@ -168,49 +169,5 @@ export class WorktimeService {
         return date
     }
 
-    /**
- * Verifica si una fecha dada es un festivo nacional colombiano.
- * @param date Fecha a evaluar
- */
-    private async isHoliday(date: Date): Promise<boolean> {
-        const year: number = date.getFullYear()
-        const holidays: string[] = await this.holidaysService.getHolidaysForYear(year)
-        return holidays.some((holiday: string | number | Date) => isSameDay(new Date(holiday), date))
-    }
 
-
-    /** Verifica si la fecha es un día hábil (lunes a viernes, no festivo) */
-    private async isBusinessDay(date: Date): Promise<boolean> {
-        return !isWeekend(date) && !(await this.isHoliday(date))
-    }
-
-    /** Verifica si la hora está dentro del horario laboral */
-    private isWithinWorkHours(date: Date): boolean {
-        const hour: number = date.getHours()
-        const { startHour, lunchStart, lunchEnd, endHour } = WORKTIME
-
-        // Dentro de la mañana laboral
-        if (hour >= startHour && hour < lunchStart) return true
-
-        // Dentro de la tarde laboral
-        if (hour >= lunchEnd && hour < endHour) return true
-
-        return false
-    }
-
-    private isBusinessDayLocal(date: Date): boolean {
-        // Lunes = 1 ... Domingo = 0/7 (getDay: 0 domingo)
-        return !isWeekend(date)
-    }
-
-    private isWithinWorkHoursLocal(date: Date): boolean {
-        const hour = date.getHours()
-        const minute = date.getMinutes()
-        // Validar bloques [8:00-12:00) y [13:00-17:00)
-        if (hour >= WORKTIME.startHour && (hour < WORKTIME.lunchStart || (hour === WORKTIME.lunchStart && minute === 0))) {
-            if (hour < WORKTIME.lunchStart) return true
-        }
-        if (hour >= WORKTIME.lunchEnd && hour < WORKTIME.endHour) return true
-        return false
-    }
 }
